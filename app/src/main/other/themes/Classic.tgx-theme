@@ -5,3 +5,11 @@ time: 1601809505
 @
 parentTheme: 1
 bubbleOutTheme: 7
+#
+headerBackground, notification, notificationPlayer, passcode: #071533
+chatBackground: #E6EFFA
+bubbleIn_background: #FFFFFF
+bubbleOut_background: #CDE8FF
+chatSendButton, progress, bubbleIn_progress: #0187FE
+textLink, bubbleIn_textLink, bubbleOut_textLink: #0A7BD6
+text, bubbleIn_text, bubbleOut_text: #0A1B42

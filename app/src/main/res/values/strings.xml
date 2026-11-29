@@ -1594,10 +1594,10 @@
   <string name="ThemeSettings">Themes and Chats</string>
   <string name="Tweaks">Interface Options</string>
   <string name="TweakSettings">Interface</string>
-  <string name="ThemeClassic">Classic</string>
+  <string name="ThemeClassic">TradeLens Light</string>
   <string name="ThemeBlue">Blue</string>
   <string name="ThemeNight">Night Black</string>
-  <string name="ThemeNightBlue">Night Blue</string>
+  <string name="ThemeNightBlue">TradeLens Dark</string>
   <string name="ThemeBlackWhite">Black-white</string>
   <string name="ThemeRed">Red</string>
   <string name="ThemeCustom">Custom</string>
