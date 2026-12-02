@@ -19,6 +19,7 @@ import android.webkit.WebView;
 
 import org.drinkless.tdlib.TdApi;
 import org.thunderdog.challegram.R;
+import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.navigation.DoubleHeaderView;
 import org.thunderdog.challegram.telegram.Tdlib;
 import org.thunderdog.challegram.tool.UI;
@@ -128,7 +129,7 @@ public class TradeLensController extends WebkitController<Void> {
     final String reason = error != null ? " (" + error.code + ": " + error.message + ")" : "";
     UI.post(() -> {
       if (!isDestroyed()) {
-        UI.showToast(getString(R.string.TradeLensUnavailable) + reason, android.widget.Toast.LENGTH_LONG);
+        UI.showToast(Lang.getString(R.string.TradeLensUnavailable) + reason, android.widget.Toast.LENGTH_LONG);
       }
     });
   }
