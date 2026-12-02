@@ -39,6 +39,8 @@ public class TradeLensController extends WebkitController<Void> {
 
   private long launchId;
   private boolean opened;
+  private boolean consentAsked;
+  private DoubleHeaderView header;
   /** The signal to show first (from an alert's button), or null for the normal dashboard. */
   private String signalId;
 
@@ -85,6 +87,7 @@ public class TradeLensController extends WebkitController<Void> {
 
   @Override
   protected void onCreateWebView (DoubleHeaderView headerCell, WebView webView) {
+    header = headerCell;
     headerCell.setTitle(R.string.TradeLens);
     webView.getSettings().setAllowFileAccess(false);
     webView.getSettings().setAllowContentAccess(false);
@@ -92,7 +95,34 @@ public class TradeLensController extends WebkitController<Void> {
     if (TLConsent.accepted()) {
       openMiniApp();
     } else {
+      status("Waiting for your approval");
+    }
+  }
+
+  /** The first-use notice is shown once the screen is in front, so it cannot be lost while the screen is still opening. */
+  @Override
+  public void onFocus () {
+    super.onFocus();
+    if (!consentAsked && !opened && !TLConsent.accepted()) {
+      consentAsked = true;
       TLConsent.ask(this, this::openMiniApp);
+    }
+  }
+
+  /** Shows what the screen is doing under its title, so a stall can be told apart from a slow load. */
+  private void status (String text) {
+    UI.post(() -> {
+      if (!isDestroyed() && header != null) {
+        header.setSubtitle(text);
+      }
+    });
+  }
+
+  @Override
+  protected void onPageProgress (float progress) {
+    super.onPageProgress(progress);
+    if (progress >= 1f) {
+      status("");
     }
   }
 
@@ -101,12 +131,14 @@ public class TradeLensController extends WebkitController<Void> {
       return;
     }
     opened = true;
+    status("Finding the TradeLens bot");
     tdlib.send(new TdApi.SearchPublicChat(BOT_USERNAME), (chat, error) -> {
       if (chat == null || chat.type.getConstructor() != TdApi.ChatTypePrivate.CONSTRUCTOR) {
         failed(error);
         return;
       }
       long botUserId = ((TdApi.ChatTypePrivate) chat.type).userId;
+      status("Asking Telegram to open TradeLens");
       TdApi.WebAppOpenParameters parameters = new TdApi.WebAppOpenParameters(null, "TradeLensConnect", new TdApi.WebAppOpenModeFullSize());
       tdlib.send(new TdApi.OpenWebApp(chat.id, botUserId, MINIAPP_URL, null, null, parameters), (info, openError) -> {
         if (info == null || info.url == null || info.url.url == null) {
@@ -114,6 +146,7 @@ public class TradeLensController extends WebkitController<Void> {
           return;
         }
         launchId = info.launchId;
+        status("Loading TradeLens");
         final String url = signalId != null ? withSignal(info.url.url, signalId) : info.url.url;
         UI.post(() -> {
           if (!isDestroyed()) {
@@ -127,6 +160,7 @@ public class TradeLensController extends WebkitController<Void> {
   private void failed (TdApi.Error error) {
     opened = false;
     final String reason = error != null ? " (" + error.code + ": " + error.message + ")" : "";
+    status("Could not open" + reason);
     UI.post(() -> {
       if (!isDestroyed()) {
         UI.showToast(Lang.getString(R.string.TradeLensUnavailable) + reason, android.widget.Toast.LENGTH_LONG);
