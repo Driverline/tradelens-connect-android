@@ -35,6 +35,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.DrawableRes;
@@ -152,6 +153,7 @@ public class IntroController extends ViewController<Void> implements GLSurfaceVi
 
   private static final boolean INFINITE_MODE = false;
   private static final boolean USE_TEXTURE_VIEW = false;
+  private static final int PAGE_COUNT = 1; // TradeLens Connect shows a single welcome page
   private View surfaceView;
   private TextLayout textLayout;
 
@@ -914,81 +916,26 @@ public class IntroController extends ViewController<Void> implements GLSurfaceVi
     FrameLayoutFix.LayoutParams params;
     params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT);
     params.topMargin = HeaderView.getTopOffset();
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.ICE_CREAM_SANDWICH && USE_TEXTURE_VIEW) {
-      org.thunderdog.challegram.texture.CustomTextureView textureView = new org.thunderdog.challegram.texture.CustomTextureView(context) {
-        @Override
-        protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
-          int paddingBottom = (Screen.dp(48f) - Screen.dp(16f) * 2) * 2;
-          int width, height;
-
-          width = MeasureSpec.getSize(widthMeasureSpec);
-          height = MeasureSpec.getSize(heightMeasureSpec) - HeaderView.getTopOffset() - paddingBottom;
-
-          if (width > height) {
-            width = height + paddingBottom;
-          } else {
-            height = width;
-          }
-
-          super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
-          requestRender();
+    // TradeLens Connect: a single static welcome artwork replaces the animated Telegram X intro scene
+    ImageView artView = new ImageView(context) {
+      @Override
+      protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
+        int width = MeasureSpec.getSize(widthMeasureSpec);
+        int height = MeasureSpec.getSize(heightMeasureSpec);
+        if (width >= height) {
+          width = width / 2;
+        } else {
+          height = Math.min(width, height / 2);
         }
-      };
-      textureView.setListener(new org.thunderdog.challegram.texture.CustomTextureView.Listener() {
-        @Override
-        public void onTextureCreated (int width, int height) {
-          initSurface(null);
-          resizeSurface(width, height);
-        }
-
-        @Override
-        public void onTextureSizeChanged (int width, int height) {
-          resizeSurface(width, height);
-        }
-
-        @Override
-        public void onDrawFrame () {
-          drawFrame();
-        }
-      });
-      contentView.addView(textureView);
-      contentView.setLayerType(View.LAYER_TYPE_HARDWARE, Views.getLayerPaint());
-      this.surfaceView = textureView;
-    } else {
-      GLSurfaceView surfaceView;
-      surfaceView = new GLSurfaceView(context) {
-        @Override
-        protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
-          // FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) getLayoutParams();
-
-          // int paddingBottom = (Screen.dp(48f) - Screen.dp(16f) * 2) * 2;
-          int width, height;
-
-          width = MeasureSpec.getSize(widthMeasureSpec);
-          height = MeasureSpec.getSize(heightMeasureSpec);
-
-          if (width >= height) {
-            width = width / 2;
-            // height -= HeaderView.getTopOffset();// - paddingBottom;
-            // params.topMargin = HeaderView.getTopOffset() + paddingBottom;
-          } else {
-            height = Math.min(width, height / 2);
-            // params.topMargin = HeaderView.getTopOffset();
-          }
-
-          super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
-          requestRender();
-        }
-      };
-      surfaceView.setEGLContextClientVersion(2);
-      // surfaceView.setEGLConfigChooser(5, 6, 5, 0, 16, 1);
-      // surfaceView.setEGLConfigChooser(this);
-      surfaceView.setRenderer(this);
-      surfaceView.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
-      surfaceView.setLayoutParams(params);
-      contentView.addView(surfaceView);
-      this.surfaceView = surfaceView;
-    }
+        super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+      }
+    };
+    artView.setImageResource(R.drawable.tl_intro_art);
+    artView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    artView.setPadding(Screen.dp(16f), Screen.dp(8f), Screen.dp(16f), Screen.dp(8f));
+    artView.setLayoutParams(params);
+    contentView.addView(artView);
+    this.surfaceView = artView;
 
     /*baseTitle = genTitle();
     previewTitle = genTitle();
@@ -1234,7 +1181,7 @@ public class IntroController extends ViewController<Void> implements GLSurfaceVi
     if (surfaceView != null) {
       if (Build.VERSION.SDK_INT > Build.VERSION_CODES.ICE_CREAM_SANDWICH && USE_TEXTURE_VIEW) {
         ((org.thunderdog.challegram.texture.CustomTextureView) surfaceView).onPause();
-      } else {
+      } else if (surfaceView instanceof GLSurfaceView) {
         ((GLSurfaceView) surfaceView).onPause();
       }
     }
@@ -1247,7 +1194,7 @@ public class IntroController extends ViewController<Void> implements GLSurfaceVi
     if (surfaceView != null) {
       if (Build.VERSION.SDK_INT > Build.VERSION_CODES.ICE_CREAM_SANDWICH && USE_TEXTURE_VIEW) {
         ((org.thunderdog.challegram.texture.CustomTextureView) surfaceView).onResume();
-      } else {
+      } else if (surfaceView instanceof GLSurfaceView) {
         ((GLSurfaceView) surfaceView).onResume();
       }
     }
@@ -1664,15 +1611,17 @@ public class IntroController extends ViewController<Void> implements GLSurfaceVi
       int spacing = Screen.dp(4f);
       int radius = Screen.dp(2.5f);
 
-      int totalWidth = radius * 2 * 6 + spacing * 5;
+      int totalWidth = radius * 2 * PAGE_COUNT + spacing * (PAGE_COUNT - 1);
       int startX = viewWidth / 2 - totalWidth / 2;
       int y = viewHeight - Screen.dp(80f) - Screen.dp(16f) - (int) (Screen.dp(48f) * yOffset * .75f);
 
       int activeX = startX;
 
-      for (int i = 0; i < 6; i++) {
+      for (int i = 0; i < PAGE_COUNT; i++) {
         startX += radius;
-        c.drawCircle(startX, y, radius, Paints.fillingPaint(currentPage == i ? Theme.introDotActiveColor() : Theme.introDotInactiveColor()));
+        if (PAGE_COUNT > 1) {
+          c.drawCircle(startX, y, radius, Paints.fillingPaint(currentPage == i ? Theme.introDotActiveColor() : Theme.introDotInactiveColor()));
+        }
 
         if (currentPage == i) {
           activeX = startX;
@@ -1766,7 +1715,7 @@ public class IntroController extends ViewController<Void> implements GLSurfaceVi
 
     @Override
     public int getCount () {
-      return 6;
+      return PAGE_COUNT;
     }
 
     private FrameLayoutFix[] contentViews = new FrameLayoutFix[getCount()];
@@ -1842,7 +1791,7 @@ public class IntroController extends ViewController<Void> implements GLSurfaceVi
     if (surfaceView != null) {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.ICE_CREAM_SANDWICH && USE_TEXTURE_VIEW) {
         ((org.thunderdog.challegram.texture.CustomTextureView) surfaceView).requestRender();
-      } else {
+      } else if (surfaceView instanceof GLSurfaceView) {
         ((GLSurfaceView) surfaceView).requestRender();
       }
     }
