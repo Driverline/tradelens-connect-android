@@ -38,7 +38,8 @@ public class TradeLensController extends WebkitController<Void> {
 
   private long launchId;
   private boolean opened;
-  private String launchUrl = MINIAPP_URL;
+  /** The signal to show first (from an alert's button), or null for the normal dashboard. */
+  private String signalId;
 
   /** True only for the TradeLens Mini App's own address (https, the TradeLens site, under /tg/). */
   public static boolean isMiniAppUrl (String url) {
@@ -54,11 +55,27 @@ public class TradeLensController extends WebkitController<Void> {
     }
   }
 
-  /** Opens the Mini App at this address (for example with ?s=<signal id>, from an alert's button). Ignored unless it is the Mini App's own address. */
+  /**
+   * Opens the Mini App from an alert's button (address like .../tg/?s=<signal id>). Ignored unless it is the Mini App's own address.
+   * Telegram is always asked to open the plain Mini App address; the signal id is added to the page address afterwards,
+   * so the launch does not depend on Telegram accepting a custom address.
+   */
   public void setLaunchUrl (String url) {
     if (isMiniAppUrl(url)) {
-      launchUrl = url;
+      try {
+        String id = Uri.parse(url).getQueryParameter("s");
+        signalId = id != null && id.matches("\\d{1,18}") ? id : null;
+      } catch (Throwable t) {
+        signalId = null;
+      }
     }
+  }
+
+  private static String withSignal (String url, String id) {
+    int hash = url.indexOf('#');
+    String base = hash >= 0 ? url.substring(0, hash) : url;
+    String fragment = hash >= 0 ? url.substring(hash) : "";
+    return base + (base.contains("?") ? "&s=" : "?s=") + id + fragment;
   }
 
   public TradeLensController (Context context, Tdlib tdlib) {
@@ -85,18 +102,18 @@ public class TradeLensController extends WebkitController<Void> {
     opened = true;
     tdlib.send(new TdApi.SearchPublicChat(BOT_USERNAME), (chat, error) -> {
       if (chat == null || chat.type.getConstructor() != TdApi.ChatTypePrivate.CONSTRUCTOR) {
-        failed();
+        failed(error);
         return;
       }
       long botUserId = ((TdApi.ChatTypePrivate) chat.type).userId;
       TdApi.WebAppOpenParameters parameters = new TdApi.WebAppOpenParameters(null, "TradeLensConnect", new TdApi.WebAppOpenModeFullSize());
-      tdlib.send(new TdApi.OpenWebApp(chat.id, botUserId, launchUrl, null, null, parameters), (info, openError) -> {
+      tdlib.send(new TdApi.OpenWebApp(chat.id, botUserId, MINIAPP_URL, null, null, parameters), (info, openError) -> {
         if (info == null || info.url == null || info.url.url == null) {
-          failed();
+          failed(openError);
           return;
         }
         launchId = info.launchId;
-        final String url = info.url.url;
+        final String url = signalId != null ? withSignal(info.url.url, signalId) : info.url.url;
         UI.post(() -> {
           if (!isDestroyed()) {
             loadUrl(url);
@@ -106,11 +123,12 @@ public class TradeLensController extends WebkitController<Void> {
     });
   }
 
-  private void failed () {
+  private void failed (TdApi.Error error) {
     opened = false;
+    final String reason = error != null ? " (" + error.code + ": " + error.message + ")" : "";
     UI.post(() -> {
       if (!isDestroyed()) {
-        UI.showToast(R.string.TradeLensUnavailable, android.widget.Toast.LENGTH_LONG);
+        UI.showToast(getString(R.string.TradeLensUnavailable) + reason, android.widget.Toast.LENGTH_LONG);
       }
     });
   }
