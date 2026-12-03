@@ -33,7 +33,7 @@ import java.util.ArrayList;
 public class TLCommController extends RecyclerViewController<Void> implements View.OnClickListener {
   private static final String[][] ENTRIES = {
     // name, description, link
-    {"TradeLens", "Official TradeLens bot", "https://t.me/TradeLensagent"},
+    {"TradeLens", "Official TradeLens bot", "https://t.me/TradeLensagentBot"},
     {"TradeLens Market Intelligence", "Official TradeLens channel", "https://t.me/TradeLensMarketIntelligence"},
     {"TradeLens Traders Hub", "Official TradeLens group", "https://t.me/+e-cf-gPTZG0xNjk0"},
     {"TradeLens Resources", "Official TradeLens channel", "https://t.me/TradeLensResources"},

@@ -36,7 +36,7 @@ import java.nio.charset.StandardCharsets;
  * leaves the device. The short-lived token the server returns is held in memory only.
  */
 public final class ConnectClient {
-  private static final String BOT_USERNAME = "TradeLensagent";
+  private static final String BOT_USERNAME = "TradeLensagentBot";
   private static final String SITE = "https://tradelens360ai.live";
   private static final String MINIAPP_URL = SITE + "/tg/";
   private static final String API = SITE + "/api/connect/v1";

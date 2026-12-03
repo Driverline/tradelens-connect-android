@@ -33,7 +33,7 @@ import org.thunderdog.challegram.tradelens.TLConsent;
  * in general; it only opens this one, from the TradeLens bot, and only allows navigation within the TradeLens site.
  */
 public class TradeLensController extends WebkitController<Void> {
-  private static final String BOT_USERNAME = "TradeLensagent";
+  private static final String BOT_USERNAME = "TradeLensagentBot";
   private static final String SITE_HOST = "tradelens360ai.live";
   private static final String MINIAPP_URL = "https://" + SITE_HOST + "/tg/";
 
