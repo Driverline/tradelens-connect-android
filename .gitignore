@@ -17,6 +17,11 @@ obj
 /captures
 /local.properties
 
+# AppGallery Connect credentials, injected by .github/workflows/build-release.yml
+/app/agconnect-services.json
+# Firebase config, injected by .github/workflows/build-release.yml
+/app/google-services.json
+
 /tests
 
 libc++_shared.so

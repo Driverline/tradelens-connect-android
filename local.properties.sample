@@ -19,8 +19,14 @@ msys2.dir=
 ## Path to the keystore file
 keystore.file=
 
-## Path to a google-services.json used instead of the one in the repository
+## Path to a google-services.json used instead of the one in the repository.
+## The repository copy was removed (it was upstream's, not this app's), so a fresh clone
+## has no Firebase config until you drop your own app/google-services.json in place.
 google_services.file=
+
+## The AppGallery Connect config is not committed either. For a tgx.extension=hms build,
+## drop your own app/agconnect-services.json in place; CI injects it from the
+## AGCONNECT_SERVICES_B64 secret.
 
 ## Package name
 app.id=org.example.tgx

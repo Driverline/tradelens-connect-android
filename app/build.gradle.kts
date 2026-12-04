@@ -1275,7 +1275,14 @@ dependencies {
 
 if (!config.isExperimentalBuild) {
   if (customGoogleServices == null) {
-    apply(plugin = libs.plugins.google.services.get().pluginId)
+    // google-services.json is not committed: a fresh clone has none until the Firebase
+    // config is dropped into the module (or google_services.file is set), and the plugin
+    // fails when the file is missing
+    if (usedGoogleServices.exists()) {
+      apply(plugin = libs.plugins.google.services.get().pluginId)
+    } else {
+      logger.warn("app/google-services.json is missing: Firebase pushes are off for this build")
+    }
   }
   if (config.isHuaweiBuild) {
     apply(plugin = libs.huawei.agconnect.get().group)
