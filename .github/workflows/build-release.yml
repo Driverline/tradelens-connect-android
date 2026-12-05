@@ -1,4 +1,5 @@
 name: Build release APK
+run-name: Build release APK (${{ inputs.flavor }})
 on:
   workflow_dispatch:
     inputs:
