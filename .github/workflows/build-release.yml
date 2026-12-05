@@ -96,30 +96,36 @@ jobs:
         run: |
           ./gradlew --no-parallel :app:validateGitSetup
           ./gradlew --no-parallel assemble${FLAVOR}Release -Pabi=arm64
+      # The artifact and run names both need the version, which only exists once
+      # the APK has been built: TradeLens-Connect-(Unofficial)-0.29.2.1832-QRS-arm64-v8a.apk
+      - name: Read the app version from the built APK
+        run: |
+          set -eo pipefail
+          apk=$(ls app/build/outputs/apk/*/*/*.apk | head -n 1)
+          version=$(basename "$apk" | sed -nE 's/^.*-([0-9]+(\.[0-9]+)+)(-[0-9A-Za-z].*)?\.apk$/\1/p')
+          if [ -z "$version" ]; then
+            echo "::warning::Cannot read the app version from $apk"
+            version=unknown
+          fi
+          echo "App version: $version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Remove secrets from the runner
         if: always()
         run: |
           rm -f local.properties "$RUNNER_TEMP/tradelens.jks" "$RUNNER_TEMP/keystore.properties" "$RUNNER_TEMP/google-services.json" app/agconnect-services.json
       - uses: actions/upload-artifact@v4
         with:
-          name: tradelens-connect-release-apk
+          name: tradelens-connect-release-apk-${{ inputs.flavor }}-${{ env.VERSION }}
           path: app/build/outputs/apk/**/*.apk
           retention-days: 7
       # run-name is evaluated at dispatch time, before any step runs, so it cannot
-      # read version.properties. Take the version from the built APK instead:
-      # TradeLens-Connect-(Unofficial)-0.29.2.1832-QRS-arm64-v8a.apk
+      # read version.properties. The version is read from the built APK above.
       - name: Name this run with the app version
+        if: success() && env.VERSION != 'unknown'
         env:
           GH_TOKEN: ${{ github.token }}
           FLAVOR: ${{ inputs.flavor }}
         run: |
           set -eo pipefail
-          apk=$(ls app/build/outputs/apk/*/*/*.apk | head -n 1)
-          version=$(basename "$apk" | sed -nE 's/^.*-([0-9]+(\.[0-9]+)+)(-[0-9A-Za-z].*)?\.apk$/\1/p')
-          if [ -z "$version" ]; then
-            echo "::warning::Cannot read the app version from $apk; leaving the run name as it is"
-            exit 0
-          fi
-          echo "App version: $version"
           gh api --method PATCH "/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-            -f "name=Build release APK (${FLAVOR}, ${version})"
+            -f "name=Build release APK (${FLAVOR}, ${VERSION})"
