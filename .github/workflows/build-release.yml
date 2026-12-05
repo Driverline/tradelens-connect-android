@@ -15,6 +15,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: write
     steps:
       - name: Free disk space
         run: |
@@ -102,3 +105,21 @@ jobs:
           name: tradelens-connect-release-apk
           path: app/build/outputs/apk/**/*.apk
           retention-days: 7
+      # run-name is evaluated at dispatch time, before any step runs, so it cannot
+      # read version.properties. Take the version from the built APK instead:
+      # TradeLens-Connect-(Unofficial)-0.29.2.1832-QRS-arm64-v8a.apk
+      - name: Name this run with the app version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FLAVOR: ${{ inputs.flavor }}
+        run: |
+          set -eo pipefail
+          apk=$(ls app/build/outputs/apk/*/*/*.apk | head -n 1)
+          version=$(basename "$apk" | sed -nE 's/^.*-([0-9]+(\.[0-9]+)+)(-[0-9A-Za-z].*)?\.apk$/\1/p')
+          if [ -z "$version" ]; then
+            echo "::warning::Cannot read the app version from $apk; leaving the run name as it is"
+            exit 0
+          fi
+          echo "App version: $version"
+          gh api --method PATCH "/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            -f "name=Build release APK (${FLAVOR}, ${version})"
