@@ -14,7 +14,10 @@ package org.thunderdog.challegram.ui;
 
 import android.content.Context;
 import android.net.Uri;
+import android.os.Build;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 
 import org.drinkless.tdlib.TdApi;
@@ -91,7 +94,13 @@ public class TradeLensController extends WebkitController<Void> {
     headerCell.setTitle(R.string.TradeLens);
     webView.getSettings().setAllowFileAccess(false);
     webView.getSettings().setAllowContentAccess(false);
-    webView.addJavascriptInterface(new Bridge(), "TelegramWebviewProxy");
+    // The base class allows mixed content and third-party cookies for its general web view screens; this screen only
+    // loads the TradeLens site, so nothing on it needs either.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+      CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false);
+    }
+    webView.addJavascriptInterface(new Bridge(webView), "TelegramWebviewProxy");
     if (TLConsent.accepted()) {
       openMiniApp();
     } else {
@@ -105,7 +114,14 @@ public class TradeLensController extends WebkitController<Void> {
     super.onFocus();
     if (!consentAsked && !opened && !TLConsent.accepted()) {
       consentAsked = true;
-      TLConsent.ask(this, this::openMiniApp);
+      TLConsent.ask(this, this::openMiniApp, this::declined);
+    }
+  }
+
+  /** Nothing on this screen loads without the notice being accepted, so declining returns where the user came from. */
+  private void declined () {
+    if (!isDestroyed()) {
+      navigateBack();
     }
   }
 
@@ -202,15 +218,24 @@ public class TradeLensController extends WebkitController<Void> {
 
   /** The minimum of Telegram's web view bridge that the TradeLens mini app needs. */
   private final class Bridge {
+    private final WebView view;
+
+    Bridge (WebView view) {
+      this.view = view;
+    }
+
     @JavascriptInterface
     public void postEvent (String eventType, String eventData) {
-      if ("web_app_close".equals(eventType)) {
-        UI.post(() -> {
-          if (!isDestroyed()) {
-            navigateBack();
-          }
-        });
+      if (!"web_app_close".equals(eventType)) {
+        return;
       }
+      // WebView calls this on its JS thread; read the page address on the UI thread. Any frame or
+      // redirect on the page can reach the bridge, so only the mini app itself may close the screen.
+      UI.post(() -> {
+        if (!isDestroyed() && isMiniAppUrl(view.getUrl())) {
+          navigateBack();
+        }
+      });
     }
   }
 }

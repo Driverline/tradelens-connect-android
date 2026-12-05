@@ -27,6 +27,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Talks to the TradeLens Connect API (/api/connect/v1).
@@ -66,12 +68,30 @@ public final class ConnectClient {
 
   private ConnectClient () { }
 
-  // The short-lived Connect token is kept in memory only, for the Telegram account that asked for it.
-  private static final Object lock = new Object();
-  private static String token;
-  private static long tokenUser;
-  private static long tokenExpiresAt;
-  private static JSONObject cachedMe;
+  // The short-lived Connect token is kept in memory only, keyed by the Telegram account that asked for it,
+  // so that one account can never act with another account's session.
+  private static final class Session {
+    final String token;
+    final long expiresAt;
+
+    Session (String token, long expiresAt) {
+      this.token = token;
+      this.expiresAt = expiresAt;
+    }
+
+    boolean isValid () {
+      return System.currentTimeMillis() < expiresAt - 30000;
+    }
+  }
+
+  private static final Map<Long, Session> sessions = new HashMap<>();
+
+  /** Forgets this account's Connect session (call on sign-out or account removal). */
+  public static void clear (long userId) {
+    synchronized (sessions) {
+      sessions.remove(userId);
+    }
+  }
 
   /** Reports whether this Telegram account is linked to a TradeLens account. */
   public static void fetchStatus (Tdlib tdlib, Callback callback) {
@@ -107,9 +127,7 @@ public final class ConnectClient {
           connection.setRequestProperty("Authorization", "Bearer " + t);
           int code = connection.getResponseCode();
           if (code == 401 && retry) {
-            synchronized (lock) {
-              token = null;
-            }
+            clear(tdlib.myUserId());
             getInternal(tdlib, path, result, false);
             return;
           }
@@ -180,10 +198,13 @@ public final class ConnectClient {
 
   private static void ensureSession (Tdlib tdlib, boolean forceRefresh, SessionCallback callback) {
     final long userId = tdlib.myUserId();
-    synchronized (lock) {
-      if (!forceRefresh && token != null && tokenUser == userId && System.currentTimeMillis() < tokenExpiresAt - 30000) {
-        callback.onSession(token, cachedMe, null);
-        return;
+    if (!forceRefresh) {
+      synchronized (sessions) {
+        Session session = sessions.get(userId);
+        if (session != null && session.isValid()) {
+          callback.onSession(session.token, null, null);
+          return;
+        }
       }
     }
     tdlib.send(new TdApi.SearchPublicChat(BOT_USERNAME), (chat, error) -> {
@@ -244,21 +265,15 @@ public final class ConnectClient {
       }
       JSONObject json = new JSONObject(readAll(connection.getInputStream()));
       if (!json.optBoolean("linked", false)) {
-        synchronized (lock) {
-          token = null;
-          cachedMe = null;
-        }
+        clear(userId);
         callback.onSession(null, null, "not_linked");
         return;
       }
       JSONObject me = json.optJSONObject("me");
       String newToken = json.optString("token", "");
       long ttl = json.optLong("expires_in", 900);
-      synchronized (lock) {
-        token = newToken;
-        tokenUser = userId;
-        tokenExpiresAt = System.currentTimeMillis() + ttl * 1000L;
-        cachedMe = me;
+      synchronized (sessions) {
+        sessions.put(userId, new Session(newToken, System.currentTimeMillis() + ttl * 1000L));
       }
       callback.onSession(newToken, me, null);
     } catch (Throwable t) {
