@@ -14,7 +14,10 @@ package org.thunderdog.challegram.ui;
 
 import android.content.Context;
 import android.net.Uri;
+import android.os.Build;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 
 import org.drinkless.tdlib.TdApi;
@@ -41,6 +44,7 @@ public class TradeLensController extends WebkitController<Void> {
   private boolean opened;
   private boolean consentAsked;
   private DoubleHeaderView header;
+  private WebView tradeLensWebView;
   /** The signal to show first (from an alert's button), or null for the normal dashboard. */
   private String signalId;
 
@@ -88,9 +92,16 @@ public class TradeLensController extends WebkitController<Void> {
   @Override
   protected void onCreateWebView (DoubleHeaderView headerCell, WebView webView) {
     header = headerCell;
+    tradeLensWebView = webView;
     headerCell.setTitle(R.string.TradeLens);
     webView.getSettings().setAllowFileAccess(false);
     webView.getSettings().setAllowContentAccess(false);
+    // The base class allows mixed content and third-party cookies for its general web view screens; this screen only
+    // loads the TradeLens site, so nothing on it needs either.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+      CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false);
+    }
     webView.addJavascriptInterface(new Bridge(), "TelegramWebviewProxy");
     if (TLConsent.accepted()) {
       openMiniApp();
@@ -204,13 +215,17 @@ public class TradeLensController extends WebkitController<Void> {
   private final class Bridge {
     @JavascriptInterface
     public void postEvent (String eventType, String eventData) {
-      if ("web_app_close".equals(eventType)) {
-        UI.post(() -> {
-          if (!isDestroyed()) {
-            navigateBack();
-          }
-        });
+      if (!"web_app_close".equals(eventType)) {
+        return;
       }
+      // WebView calls this on its JS thread; read the page address on the UI thread. Any frame or
+      // redirect on the page can reach the bridge, so only the mini app itself may close the screen.
+      UI.post(() -> {
+        WebView view = tradeLensWebView;
+        if (!isDestroyed() && view != null && isMiniAppUrl(view.getUrl())) {
+          navigateBack();
+        }
+      });
     }
   }
 }
