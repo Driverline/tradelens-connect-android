@@ -44,7 +44,6 @@ public class TradeLensController extends WebkitController<Void> {
   private boolean opened;
   private boolean consentAsked;
   private DoubleHeaderView header;
-  private WebView tradeLensWebView;
   /** The signal to show first (from an alert's button), or null for the normal dashboard. */
   private String signalId;
 
@@ -92,7 +91,6 @@ public class TradeLensController extends WebkitController<Void> {
   @Override
   protected void onCreateWebView (DoubleHeaderView headerCell, WebView webView) {
     header = headerCell;
-    tradeLensWebView = webView;
     headerCell.setTitle(R.string.TradeLens);
     webView.getSettings().setAllowFileAccess(false);
     webView.getSettings().setAllowContentAccess(false);
@@ -102,7 +100,7 @@ public class TradeLensController extends WebkitController<Void> {
       webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
       CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false);
     }
-    webView.addJavascriptInterface(new Bridge(), "TelegramWebviewProxy");
+    webView.addJavascriptInterface(new Bridge(webView), "TelegramWebviewProxy");
     if (TLConsent.accepted()) {
       openMiniApp();
     } else {
@@ -116,7 +114,14 @@ public class TradeLensController extends WebkitController<Void> {
     super.onFocus();
     if (!consentAsked && !opened && !TLConsent.accepted()) {
       consentAsked = true;
-      TLConsent.ask(this, this::openMiniApp);
+      TLConsent.ask(this, this::openMiniApp, this::declined);
+    }
+  }
+
+  /** Nothing on this screen loads without the notice being accepted, so declining returns where the user came from. */
+  private void declined () {
+    if (!isDestroyed()) {
+      navigateBack();
     }
   }
 
@@ -213,6 +218,12 @@ public class TradeLensController extends WebkitController<Void> {
 
   /** The minimum of Telegram's web view bridge that the TradeLens mini app needs. */
   private final class Bridge {
+    private final WebView view;
+
+    Bridge (WebView view) {
+      this.view = view;
+    }
+
     @JavascriptInterface
     public void postEvent (String eventType, String eventData) {
       if (!"web_app_close".equals(eventType)) {
@@ -221,8 +232,7 @@ public class TradeLensController extends WebkitController<Void> {
       // WebView calls this on its JS thread; read the page address on the UI thread. Any frame or
       // redirect on the page can reach the bridge, so only the mini app itself may close the screen.
       UI.post(() -> {
-        WebView view = tradeLensWebView;
-        if (!isDestroyed() && view != null && isMiniAppUrl(view.getUrl())) {
+        if (!isDestroyed() && isMiniAppUrl(view.getUrl())) {
           navigateBack();
         }
       });

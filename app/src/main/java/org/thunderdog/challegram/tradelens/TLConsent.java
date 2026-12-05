@@ -12,8 +12,11 @@
  */
 package org.thunderdog.challegram.tradelens;
 
+import androidx.annotation.Nullable;
+
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.unsorted.Settings;
+import org.thunderdog.challegram.widget.PopupLayout;
 
 /**
  * First-use notice for the TradeLens mini app. Telegram's guidelines ask clients to tell the user, before a bot's web app
@@ -32,9 +35,26 @@ public final class TLConsent {
   }
 
   public static void ask (ViewController<?> controller, Runnable onAccept) {
-    controller.showConfirm(TEXT, "Continue", () -> {
+    ask(controller, onAccept, null);
+  }
+
+  /**
+   * Calls onAccept when the user continues, or onDecline when they cancel or dismiss the notice, so that a screen that
+   * cannot open anything without it is not left waiting on a notice that will never come back.
+   */
+  public static void ask (ViewController<?> controller, Runnable onAccept, @Nullable Runnable onDecline) {
+    final boolean[] answered = new boolean[1];
+    PopupLayout popup = controller.showConfirm(TEXT, "Continue", () -> {
+      answered[0] = true;
       Settings.instance().putBoolean(KEY, true);
       onAccept.run();
     });
+    if (popup != null && onDecline != null) {
+      popup.setDismissListener(ignored -> {
+        if (!answered[0]) {
+          onDecline.run();
+        }
+      });
+    }
   }
 }

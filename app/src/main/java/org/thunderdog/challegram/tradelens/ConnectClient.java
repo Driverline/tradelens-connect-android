@@ -73,12 +73,10 @@ public final class ConnectClient {
   private static final class Session {
     final String token;
     final long expiresAt;
-    final @Nullable JSONObject me;
 
-    Session (String token, long expiresAt, @Nullable JSONObject me) {
+    Session (String token, long expiresAt) {
       this.token = token;
       this.expiresAt = expiresAt;
-      this.me = me;
     }
 
     boolean isValid () {
@@ -204,7 +202,7 @@ public final class ConnectClient {
       synchronized (sessions) {
         Session session = sessions.get(userId);
         if (session != null && session.isValid()) {
-          callback.onSession(session.token, session.me, null);
+          callback.onSession(session.token, null, null);
           return;
         }
       }
@@ -275,7 +273,7 @@ public final class ConnectClient {
       String newToken = json.optString("token", "");
       long ttl = json.optLong("expires_in", 900);
       synchronized (sessions) {
-        sessions.put(userId, new Session(newToken, System.currentTimeMillis() + ttl * 1000L, me));
+        sessions.put(userId, new Session(newToken, System.currentTimeMillis() + ttl * 1000L));
       }
       callback.onSession(newToken, me, null);
     } catch (Throwable t) {
