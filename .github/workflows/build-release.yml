@@ -34,7 +34,7 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-37.1" "build-tools;37.0.0" "cmake;3.22.1" "ndk;23.2.8568313" "ndk;30.0.16248370"
           ls "$ANDROID_HOME/ndk"
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "25"
@@ -122,12 +122,13 @@ jobs:
       # read version.properties. The version is read from the built APK above.
       - name: Name this run with the app version
         if: success() && env.VERSION != 'unknown'
-        # A missing rename must not fail a build whose APK was uploaded a step earlier.
-        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           FLAVOR: ${{ inputs.flavor }}
         run: |
-          set -eo pipefail
-          gh api --method PATCH "/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-            -f "name=Build release APK (${FLAVOR}, ${VERSION})"
+          # A missing rename must not fail a build whose APK was uploaded a step earlier,
+          # so a refused PATCH degrades to an annotation warning instead of an error.
+          if ! gh api --method PATCH "/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            -f "name=Build release APK (${FLAVOR}, ${VERSION})"; then
+            echo "::warning::Could not rename this run; it keeps its original name."
+          fi

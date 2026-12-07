@@ -286,7 +286,7 @@ public class DrawerController extends ViewController<Void> implements View.OnCli
 
     items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_tradelens, R.drawable.baseline_tradelens_24, R.string.TradeLens));
     if (Settings.instance().chatFoldersEnabled()) {
-      items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_tlcomm, R.drawable.baseline_tradelens_24, R.string.TLComm));
+      items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_tlcomm, R.drawable.baseline_tradelens_24, R.string.TradeLensHub));
     }
     items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_tlAbout, R.drawable.baseline_tradelens_24, "About TradeLens Connect"));
     items.add(new ListItem(ListItem.TYPE_DRAWER_ITEM, R.id.btn_contacts, R.drawable.baseline_perm_contact_calendar_24, R.string.Contacts));

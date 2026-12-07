@@ -3,6 +3,7 @@
   <!-- DO NOT SYNC WITH TRANSLATIONS PLATFORM -->
   <string name="TradeLens">TradeLens</string>
   <string name="TLComm">TradeLens</string>
+  <string name="TradeLensHub">TradeLens Hub</string>
   <string name="TradeLensUnavailable">Could not open TradeLens. Check your connection and try again.</string>
   <string name="UseExplicitDice">Use explicit dice</string>
   <string name="suggested_language_code" />
