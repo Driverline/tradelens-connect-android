@@ -26,17 +26,17 @@ jobs:
           url="https://api.github.com/repos/${{ github.repository }}/actions/jobs/${JOB_ID}/logs"
           status=$(curl -sS -L -w '%{http_code}' -o job.zip -H "Authorization: Bearer ${GH_TOKEN}" -H "X-GitHub-Api-Version: 2022-11-28" "$url")
           echo "http: $status, bytes: $(wc -c < job.zip)"
-          if ! unzip -tq job.zip > /dev/null 2>&1; then
-            echo "not a zip, first bytes:"
-            head -c 400 job.zip | tr -d '\0' | tr '\n' ' '
-            echo
-            echo "::error title=log download failed::http ${status}; body is not a zip archive"
-            exit 0
+          if unzip -tq job.zip > /dev/null 2>&1; then
+            # An archive of per-step logs: the biggest file is the one to read.
+            rm -rf joblog && mkdir joblog && unzip -o -q job.zip -d joblog
+            log=$(find joblog -type f -name '*.txt' | xargs ls -S 2>/dev/null | head -n 1)
+          else
+            # The API can also answer with the plain-text log itself.
+            log=job.zip
           fi
-          rm -rf joblog && mkdir joblog && unzip -o -q job.zip -d joblog
-          log=$(find joblog -type f -name '*.txt' | xargs ls -S 2>/dev/null | head -n 1)
           echo "log file: ${log} ($(wc -l < "$log") lines)"
-          grep -aiE 'error:|error \[|FAILURE: Build|What went wrong|> Task .*FAILED|Caused by:|cannot find symbol|unresolved reference|Execution failed' "$log" \
+          grep -aiE 'error:|error \[|FAILURE: |What went wrong|FAILED|Caused by:|cannot find symbol|nresolved reference|Execution failed|^e: ' "$log" \
+            | grep -av 'Node.js 20 is deprecated' \
             | tail -n 10 > errs.txt
           echo "--- last 10 error lines ---"
           cat errs.txt
