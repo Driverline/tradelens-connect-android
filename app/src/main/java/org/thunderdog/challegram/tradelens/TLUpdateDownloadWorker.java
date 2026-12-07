@@ -36,8 +36,8 @@ import java.util.UUID;
  * {@code files/updates/} is resumed with an HTTP {@code Range} request.
  *
  * <p>The manifest fields travel in the input data, and download progress is published with
- * {@link #setProgress(Data)}, which WorkManager persists. That persisted progress is what lets a
- * freshly created {@code AppUpdater} show the banner at the right position again.
+ * {@link #setProgressAsync(Data)}, which WorkManager persists. That persisted progress is what lets
+ * a freshly created {@code AppUpdater} show the banner at the right position again.
  */
 public class TLUpdateDownloadWorker extends Worker {
   /** Unique work name of the single APK download. */
@@ -162,7 +162,7 @@ public class TLUpdateDownloadWorker extends Worker {
       return Result.failure();
     }
     final Context context = getApplicationContext();
-    setProgress(progressData(info, TLUpdateDownloader.downloadedSize(context, info), info.size));
+    setProgressAsync(progressData(info, TLUpdateDownloader.downloadedSize(context, info), info.size));
     final long[] lastProgressPost = {0L};
     String error = TLUpdateDownloader.download(context, info, (downloadedBytes, totalBytes) -> {
       long now = SystemClock.elapsedRealtime();
@@ -170,7 +170,7 @@ public class TLUpdateDownloadWorker extends Worker {
         return;
       }
       lastProgressPost[0] = now;
-      setProgress(progressData(info, downloadedBytes, totalBytes));
+      setProgressAsync(progressData(info, downloadedBytes, totalBytes));
     }, this::isStopped);
     if (error == null) {
       return Result.success();
