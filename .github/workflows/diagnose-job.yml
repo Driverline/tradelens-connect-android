@@ -22,12 +22,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           JOB_ID: ${{ inputs.job_id }}
         run: |
-          set -uo pipefail
-          curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/jobs/${JOB_ID}/logs" -o job.zip
-          unzip -o -q job.zip -d joblog
+          set +e
+          url="https://api.github.com/repos/${{ github.repository }}/actions/jobs/${JOB_ID}/logs"
+          status=$(curl -sS -L -w '%{http_code}' -o job.zip -H "Authorization: Bearer ${GH_TOKEN}" -H "X-GitHub-Api-Version: 2022-11-28" "$url")
+          echo "http: $status, bytes: $(wc -c < job.zip)"
+          if ! unzip -tq job.zip > /dev/null 2>&1; then
+            echo "not a zip, first bytes:"
+            head -c 400 job.zip | tr -d '\0' | tr '\n' ' '
+            echo
+            echo "::error title=log download failed::http ${status}; body is not a zip archive"
+            exit 0
+          fi
+          rm -rf joblog && mkdir joblog && unzip -o -q job.zip -d joblog
           log=$(find joblog -type f -name '*.txt' | xargs ls -S 2>/dev/null | head -n 1)
-          echo "log file: $log ($(wc -l < "$log") lines)"
+          echo "log file: ${log} ($(wc -l < "$log") lines)"
           grep -aiE 'error:|error \[|FAILURE: Build|What went wrong|> Task .*FAILED|Caused by:|cannot find symbol|unresolved reference|Execution failed' "$log" \
             | tail -n 10 > errs.txt
           echo "--- last 10 error lines ---"
@@ -35,5 +43,5 @@ jobs:
           # GitHub keeps at most 10 error annotations per step, which is exactly what is emitted here.
           while IFS= read -r line; do
             msg=$(printf '%s' "$line" | tr -d '\r' | sed 's/%/%25/g' | cut -c1-800)
-            echo "::error title=CI failure::$msg"
+            echo "::error title=CI failure::${msg}"
           done < errs.txt
