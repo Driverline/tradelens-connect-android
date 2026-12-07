@@ -1,0 +1,39 @@
+name: Diagnose a workflow job
+
+# Temporary helper: a failed Android build log starts with minutes of submodule cloning, and the
+# interesting part (the compiler output) is at the very end. This job re-downloads that log and
+# republishes its last error lines as annotations, which are readable without the full archive.
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Job id from the failed run (…/actions/runs/<run>/job/<job_id>)
+        required: true
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Publish the last error lines of the job log
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          set -uo pipefail
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/jobs/${JOB_ID}/logs" -o job.zip
+          unzip -o -q job.zip -d joblog
+          log=$(find joblog -type f -name '*.txt' | xargs ls -S 2>/dev/null | head -n 1)
+          echo "log file: $log ($(wc -l < "$log") lines)"
+          grep -aiE 'error:|error \[|FAILURE: Build|What went wrong|> Task .*FAILED|Caused by:|cannot find symbol|unresolved reference|Execution failed' "$log" \
+            | tail -n 10 > errs.txt
+          echo "--- last 10 error lines ---"
+          cat errs.txt
+          # GitHub keeps at most 10 error annotations per step, which is exactly what is emitted here.
+          while IFS= read -r line; do
+            msg=$(printf '%s' "$line" | tr -d '\r' | sed 's/%/%25/g' | cut -c1-800)
+            echo "::error title=CI failure::$msg"
+          done < errs.txt
