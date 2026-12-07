@@ -122,6 +122,8 @@ jobs:
       # read version.properties. The version is read from the built APK above.
       - name: Name this run with the app version
         if: success() && env.VERSION != 'unknown'
+        # A missing rename must not fail a build whose APK was uploaded a step earlier.
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           FLAVOR: ${{ inputs.flavor }}
