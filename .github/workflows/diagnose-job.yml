@@ -35,13 +35,15 @@ jobs:
             log=job.zip
           fi
           echo "log file: ${log} ($(wc -l < "$log") lines)"
-          grep -aiE 'error:|error \[|FAILURE: |What went wrong|FAILED|Caused by:|cannot find symbol|nresolved reference|Execution failed|^e: ' "$log" \
+          # -A2 keeps javac's "symbol:" and "location:" lines next to the error line.
+          grep -aiE -A 2 'error:|error \[|FAILURE: |What went wrong|FAILED|Caused by:|cannot find symbol|nresolved reference|Execution failed|^e: ' "$log" \
             | grep -av 'Node.js 20 is deprecated' \
-            | tail -n 10 > errs.txt
+            | tail -n 40 > errs.txt
           echo "--- last 10 error lines ---"
           cat errs.txt
-          # GitHub keeps at most 10 error annotations per step, which is exactly what is emitted here.
+          # GitHub keeps at most 10 error annotations per step: annotate the last 10, print all 40.
+          tail -n 10 errs.txt > annotated.txt
           while IFS= read -r line; do
             msg=$(printf '%s' "$line" | tr -d '\r' | sed 's/%/%25/g' | cut -c1-800)
             echo "::error title=CI failure::${msg}"
-          done < errs.txt
+          done < annotated.txt
