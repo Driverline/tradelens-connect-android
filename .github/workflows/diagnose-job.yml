@@ -41,6 +41,8 @@ jobs:
             | tail -n 40 > errs.txt
           echo "--- last 10 error lines ---"
           cat errs.txt
+          echo "--- tail ---"
+          tail -n 25 "$log"
           # GitHub keeps at most 10 error annotations per step: annotate the last 10, print all 40.
           tail -n 10 errs.txt > annotated.txt
           while IFS= read -r line; do
