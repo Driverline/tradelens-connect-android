@@ -1276,6 +1276,9 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
     }
     TGLegacyManager.instance().removeEmojiListener(this);
     TdlibManager.instance().watchDog().onActivityDestroy(this);
+    if (appUpdater != null) {
+      appUpdater.destroy();
+    }
     Intents.revokeFileReadPermissions();
     setActivityState(UI.State.DESTROYED);
     if (isPasscodeShowing && passcodeController != null) {

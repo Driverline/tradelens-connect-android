@@ -15,15 +15,18 @@
 package org.thunderdog.challegram.widget;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
+import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
 
-import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.support.ViewSupport;
@@ -43,37 +46,61 @@ public class SnackBar extends RelativeLayout {
     default void onDestroySnackBar (SnackBar v) { }
   }
 
-  private TextView textView;
-  private TextView actionView;
+  private final LinearLayout contentRow;
+  private final TextView textView;
+  private final TextView dismissView;
+  private final TextView actionView;
+  private final ProgressLine progressLine;
 
   private final BoolAnimator isShowing;
+
+  private @Nullable Runnable dismissAction;
 
   public SnackBar (Context context) {
     super(context);
 
-    RelativeLayout.LayoutParams rp;
-
-    rp = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    rp.addRule(RelativeLayout.LEFT_OF, R.id.text_title);
-    rp.topMargin = rp.bottomMargin = Screen.dp(2f);
+    contentRow = new LinearLayout(context);
+    contentRow.setOrientation(LinearLayout.HORIZONTAL);
+    contentRow.setGravity(Gravity.CENTER_VERTICAL);
+    contentRow.setId(View.generateViewId());
+    RelativeLayout.LayoutParams rowParams = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    rowParams.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+    contentRow.setLayoutParams(rowParams);
 
     textView = new TextView(context);
     textView.setTextColor(Theme.getColor(ColorId.snackbarUpdateText));
     textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-    textView.setPadding(Screen.dp(12f), Screen.dp(12f), 0, Screen.dp(12f));
-    textView.setLayoutParams(rp);
-    addView(textView);
+    textView.setPadding(Screen.dp(12f), Screen.dp(12f), Screen.dp(4f), Screen.dp(12f));
+    contentRow.addView(textView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-    rp = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    rp.leftMargin = rp.rightMargin = rp.topMargin = rp.bottomMargin = Screen.dp(2f);
-    rp.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
+    dismissView = new TextView(context);
+    dismissView.setText("✕");
+    dismissView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+    dismissView.setTextColor(Theme.getColor(ColorId.snackbarUpdateText));
+    dismissView.setPadding(Screen.dp(8f), Screen.dp(12f), Screen.dp(8f), Screen.dp(12f));
+    dismissView.setVisibility(View.GONE);
+    dismissView.setOnClickListener(v -> {
+      if (dismissAction != null) {
+        dismissAction.run();
+      }
+    });
+    contentRow.addView(dismissView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
     actionView = new TextView(context);
     actionView.setPadding(Screen.dp(12f), Screen.dp(12f), Screen.dp(12f), Screen.dp(12f));
     actionView.setTextColor(Theme.getColor(ColorId.snackbarUpdateAction));
     actionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-    actionView.setLayoutParams(rp);
     Views.setClickable(actionView);
-    addView(actionView);
+    contentRow.addView(actionView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+    addView(contentRow);
+
+    progressLine = new ProgressLine(context);
+    RelativeLayout.LayoutParams progressParams = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(2f));
+    progressParams.addRule(RelativeLayout.BELOW, contentRow.getId());
+    progressLine.setLayoutParams(progressParams);
+    progressLine.setVisibility(View.GONE);
+    addView(progressLine);
 
     ViewSupport.setThemedBackground(this, ColorId.snackbarUpdate);
 
@@ -119,6 +146,24 @@ public class SnackBar extends RelativeLayout {
     return this;
   }
 
+  /**
+   * Shows a thin progress line at the bottom of the bar. Pass a value below {@code 0} to hide it.
+   */
+  public SnackBar setProgress (float progress) {
+    progressLine.setProgress(progress);
+    return this;
+  }
+
+  /**
+   * Controls whether the bar can be closed by the user. Critical updates pass {@code false}, so the bar
+   * stays until the new version is installed.
+   */
+  public SnackBar setDismissible (boolean dismissible, @Nullable Runnable onDismiss) {
+    dismissAction = onDismiss;
+    dismissView.setVisibility(dismissible ? View.VISIBLE : View.GONE);
+    return this;
+  }
+
   public SnackBar showSnackBar (boolean animated) {
     isShowing.setValue(true, animated);
     return this;
@@ -133,6 +178,8 @@ public class SnackBar extends RelativeLayout {
     if (themeProvider != null) {
       themeProvider.addThemeTextColorListener(actionView, ColorId.snackbarUpdateAction);
       themeProvider.addThemeTextColorListener(textView, ColorId.snackbarUpdateText);
+      themeProvider.addThemeTextColorListener(dismissView, ColorId.snackbarUpdateText);
+      themeProvider.addThemeInvalidateListener(progressLine);
       themeProvider.addThemeInvalidateListener(this);
     }
     return this;
@@ -141,7 +188,9 @@ public class SnackBar extends RelativeLayout {
   public SnackBar removeThemeListeners (@Nullable ViewController<?> themeProvider) {
     if (themeProvider != null) {
       themeProvider.removeThemeListenerByTarget(textView);
+      themeProvider.removeThemeListenerByTarget(dismissView);
       themeProvider.removeThemeListenerByTarget(actionView);
+      themeProvider.removeThemeListenerByTarget(progressLine);
       themeProvider.removeThemeListenerByTarget(this);
     }
     return this;
@@ -165,5 +214,33 @@ public class SnackBar extends RelativeLayout {
   protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
     super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     updateTranslation();
+  }
+
+  private static class ProgressLine extends View {
+    private final Paint paint = new Paint();
+    private float progress = -1f;
+
+    ProgressLine (Context context) {
+      super(context);
+      paint.setColor(Theme.getColor(ColorId.snackbarUpdateAction));
+    }
+
+    void setProgress (float progress) {
+      if (this.progress != progress) {
+        this.progress = progress;
+        setVisibility(progress >= 0f ? View.VISIBLE : View.GONE);
+        invalidate();
+      }
+    }
+
+    @Override
+    protected void onDraw (Canvas canvas) {
+      if (progress < 0f) {
+        return;
+      }
+      paint.setColor(Theme.getColor(ColorId.snackbarUpdateAction));
+      float fraction = Math.max(0f, Math.min(1f, progress));
+      canvas.drawRect(0, 0, getMeasuredWidth() * fraction, getMeasuredHeight(), paint);
+    }
   }
 }

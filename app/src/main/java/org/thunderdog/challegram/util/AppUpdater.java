@@ -13,12 +13,21 @@
 package org.thunderdog.challegram.util;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.IntentSender;
+import android.net.Uri;
+import android.os.Build;
+import android.widget.Toast;
 
 import androidx.annotation.IntDef;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.lifecycle.LiveData;
+import androidx.lifecycle.Observer;
+import androidx.work.Data;
+import androidx.work.WorkInfo;
+import androidx.work.WorkManager;
 
 import com.google.android.play.core.appupdate.AppUpdateInfo;
 import com.google.android.play.core.appupdate.AppUpdateManager;
@@ -47,11 +56,17 @@ import org.thunderdog.challegram.tool.Intents;
 import org.thunderdog.challegram.tool.Strings;
 import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.unsorted.AppContext;
+import org.thunderdog.challegram.tradelens.TLUpdateChecker;
+import org.thunderdog.challegram.tradelens.TLUpdateDownloadWorker;
+import org.thunderdog.challegram.tradelens.TLUpdateDownloader;
 import org.thunderdog.challegram.unsorted.Settings;
 
 import java.io.File;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import me.vkryl.android.AppInstallationUtil;
 import me.vkryl.core.StringUtils;
@@ -87,16 +102,21 @@ public class AppUpdater implements InstallStateUpdatedListener, FileUpdateListen
   @IntDef({
     FlowType.NONE,
     FlowType.TELEGRAM_CHANNEL,
-    FlowType.GOOGLE_PLAY
+    FlowType.GOOGLE_PLAY,
+    FlowType.APK_URL
   })
   public @interface FlowType {
     int
       NONE = 0,
       TELEGRAM_CHANNEL = 1,
-      GOOGLE_PLAY = 2;
+      GOOGLE_PLAY = 2,
+      APK_URL = 3;
   }
 
+  private static final int MAX_APK_URL_CHECK_FAILURES = 3;
+
   private final BaseActivity context;
+  private final Context appContext;
   private final ReferenceList<Listener> listeners;
 
   private final AppUpdateManager googlePlayUpdateManager;
@@ -115,11 +135,42 @@ public class AppUpdater implements InstallStateUpdatedListener, FileUpdateListen
   private Tdlib telegramChannelTdlib;
   private Tdlib.UpdateFileInfo telegramChannelFile;
 
+  // Hosted version.json flow (see TLUpdateChecker). It is preferred, and the Google Play / Telegram
+  // channel flows above stay as fallbacks when the manifest is unavailable or has nothing newer.
+  private int apkUrlCheckFailures;
+  private boolean apkUrlFlowDisabled;
+  private boolean bannerDismissed;
+  @Nullable
+  private TLUpdateChecker.Info apkUpdateInfo;
+
+  // The download itself runs in TLUpdateDownloadWorker, so it survives the activity going to the
+  // background and the process being killed. These fields mirror the job's persisted progress, which
+  // is how the banner picks the download back up when the app is reopened.
+  private final LiveData<List<WorkInfo>> apkDownloadWork;
+  private final Observer<List<WorkInfo>> apkDownloadObserver = this::onApkDownloadWorkChanged;
+  private boolean apkDownloadActive;
+  private int apkDownloadVersionCode;
+  private long apkDownloadedBytes, apkTotalBytes;
+  // Identifies the job this updater started. WorkManager keeps the attempts of a unique work name
+  // around after they end, so without this a cancelled or failed entry from an earlier try could
+  // still move the banner while a newer download is running.
+  @Nullable
+  private String apkDownloadRunId;
+
+  // Checking a downloaded APK means hashing ~50 MB and reading its signatures, so it never runs on
+  // the main thread. A single thread serialises the checks, and a check that finishes after the
+  // updater is gone is dropped.
+  private final ExecutorService verificationExecutor = Executors.newSingleThreadExecutor(runnable -> new Thread(runnable, "AppUpdater-verify"));
+  private volatile boolean destroyed;
+  // Set while a tapped download waits for the background check, so repeated taps don't queue more.
+  private boolean apkDownloadStartPending;
+
   @State
   private int state = State.NONE;
 
   public AppUpdater (BaseActivity context) {
     this.context = context;
+    this.appContext = context.getApplicationContext();
     this.listeners = new ReferenceList<>();
     AppUpdateManager appUpdateManager = null;
     if (AppInstallationUtil.allowInAppGooglePlayUpdates(context)) {
@@ -130,6 +181,9 @@ public class AppUpdater implements InstallStateUpdatedListener, FileUpdateListen
       }
     }
     this.googlePlayUpdateManager = appUpdateManager;
+    this.apkDownloadWork = WorkManager.getInstance(context.getApplicationContext())
+      .getWorkInfosForUniqueWorkLiveData(TLUpdateDownloadWorker.UNIQUE_WORK_NAME);
+    this.apkDownloadWork.observeForever(apkDownloadObserver);
   }
 
   @State
@@ -168,9 +222,38 @@ public class AppUpdater implements InstallStateUpdatedListener, FileUpdateListen
     listeners.remove(listener);
   }
 
+  /** Stops observing the download job. The job keeps running on its own. */
+  public void destroy () {
+    destroyed = true;
+    apkDownloadWork.removeObserver(apkDownloadObserver);
+    verificationExecutor.shutdownNow();
+  }
+
+  /** Reports the result of {@link #verifyDownloadedApk} on the main thread. */
+  private interface VerificationCallback {
+    void onApkVerified (TLUpdateChecker.Info info, boolean valid);
+  }
+
+  /**
+   * Checks {@code apk} against the manifest checksum and the installed app's signing certificate on
+   * a background thread, then reports the outcome on the main thread.
+   */
+  private void verifyDownloadedApk (TLUpdateChecker.Info info, File apk, VerificationCallback callback) {
+    verificationExecutor.execute(() -> {
+      final boolean valid = TLUpdateDownloader.isDownloadedApkValid(appContext, apk, info);
+      UI.post(() -> {
+        if (!destroyed) {
+          callback.onApkVerified(info, valid);
+        }
+      });
+    });
+  }
+
   public void checkForUpdates () {
     if (state == State.NONE) {
-      if (preferTelegramChannelFlow()) {
+      if (!apkUrlFlowDisabled && apkUrlCheckFailures < MAX_APK_URL_CHECK_FAILURES) {
+        checkForApkUrlUpdates();
+      } else if (preferTelegramChannelFlow()) {
         checkForTelegramChannelUpdates();
       } else {
         checkForGooglePlayUpdates();
@@ -178,6 +261,93 @@ public class AppUpdater implements InstallStateUpdatedListener, FileUpdateListen
     } else if (state == State.AVAILABLE) {
       offerUpdate();
     }
+  }
+
+  private void checkForApkUrlUpdates () {
+    setState(State.CHECKING);
+    TLUpdateChecker.fetch((info, error) -> UI.post(() -> {
+      if (info == null) {
+        // Temporarily unreachable: use a fallback source for now, but try the manifest again later.
+        apkUrlCheckFailures++;
+        onApkUrlFlowError();
+        return;
+      }
+      if (!info.isNewerThan(TLUpdateChecker.installedVersionCode())) {
+        // The installed app is up to date, so drop whatever an earlier update left behind.
+        TLUpdateDownloader.cleanUp(context);
+        apkUrlFlowDisabled = true;
+        onApkUrlFlowError();
+        return;
+      }
+      if (apkUpdateInfo == null || apkUpdateInfo.versionCode != info.versionCode) {
+        bannerDismissed = false;
+      }
+      apkUpdateInfo = info;
+      final File apk = TLUpdateDownloader.apkFile(context, info.versionCode);
+      if (apkDownloadActive && apkDownloadVersionCode == info.versionCode) {
+        // The download job kept running while the app was away: continue where it is instead of
+        // offering the update again.
+        onUpdateAvailable(FlowType.APK_URL, TLUpdateDownloader.downloadedSize(context, info), info.size, info.versionName, null, false);
+        onUpdateDownloading();
+        onUpdateDownloadProgress(apkDownloadedBytes, info.size > 0 ? info.size : apkTotalBytes);
+        return;
+      }
+      if (!TLUpdateDownloader.looksDownloaded(apk, info)) {
+        onUpdateAvailable(FlowType.APK_URL, TLUpdateDownloader.downloadedSize(context, info), info.size, info.versionName, null, false);
+        return;
+      }
+      // A complete file is on disk, but it still has to pass the checksum and signature check. That
+      // runs in the background, so the banner stays in CHECKING until the answer is in rather than
+      // claiming the update is ready to install before it was verified.
+      verifyDownloadedApk(info, apk, (verifiedInfo, valid) -> {
+        if (flowType != FlowType.APK_URL || apkUpdateInfo == null || apkUpdateInfo.versionCode != verifiedInfo.versionCode || state != State.CHECKING) {
+          return;
+        }
+        onUpdateAvailable(FlowType.APK_URL,
+          valid ? apk.length() : TLUpdateDownloader.downloadedSize(context, verifiedInfo),
+          valid ? apk.length() : verifiedInfo.size,
+          verifiedInfo.versionName,
+          null,
+          valid
+        );
+      });
+    }));
+  }
+
+  private void onApkUrlFlowError () {
+    if (preferTelegramChannelFlow()) {
+      checkForTelegramChannelUpdates();
+    } else {
+      checkForGooglePlayUpdates();
+    }
+  }
+
+  /** Whether the offered update is marked critical in the manifest, meaning its banner cannot be dismissed. */
+  public boolean isCritical () {
+    return apkUpdateInfo != null && apkUpdateInfo.critical && flowType == FlowType.APK_URL;
+  }
+
+  public boolean isBannerDismissed () {
+    return bannerDismissed;
+  }
+
+  public void dismissBanner () {
+    if (!isCritical()) {
+      bannerDismissed = true;
+    }
+  }
+
+  public void cancelDownload () {
+    if (flowType != FlowType.APK_URL) {
+      return;
+    }
+    // The partial file is kept, so tapping download again resumes instead of starting over.
+    // Forgetting the run id also drops the cancellation's own CANCELLED report, which would
+    // otherwise arrive after the banner already went back to offering the download.
+    apkDownloadRunId = null;
+    TLUpdateDownloadWorker.cancel(context);
+    apkDownloadActive = false;
+    onUpdateDownloadCanceled();
   }
 
   private boolean preferTelegramChannelFlow () {
@@ -209,7 +379,7 @@ public class AppUpdater implements InstallStateUpdatedListener, FileUpdateListen
       final int oldState = this.state;
       this.state = state;
       for (Listener listener : listeners) {
-        listener.onAppUpdateStateChanged(state, oldState, flowType == FlowType.TELEGRAM_CHANNEL);
+        listener.onAppUpdateStateChanged(state, oldState, flowType == FlowType.TELEGRAM_CHANNEL || flowType == FlowType.APK_URL);
       }
     }
   }
@@ -466,6 +636,10 @@ public class AppUpdater implements InstallStateUpdatedListener, FileUpdateListen
           updateOffered = offerTelegramChannelUpdate();
           break;
         }
+        case FlowType.APK_URL: {
+          // The bottom banner offers the update on its own.
+          break;
+        }
       }
     }
   }
@@ -487,7 +661,43 @@ public class AppUpdater implements InstallStateUpdatedListener, FileUpdateListen
         telegramChannelTdlib.files().downloadFile(telegramChannelFile.document.document);
         break;
       }
+      case FlowType.APK_URL: {
+        final TLUpdateChecker.Info info = apkUpdateInfo;
+        if (info == null) {
+          break;
+        }
+        final File apk = TLUpdateDownloader.apkFile(context, info.versionCode);
+        if (TLUpdateDownloader.looksDownloaded(apk, info)) {
+          // A complete file only saves the download if it verifies, and that check is too expensive
+          // for the main thread: start the download if it fails.
+          if (!apkDownloadStartPending) {
+            apkDownloadStartPending = true;
+            verifyDownloadedApk(info, apk, (verifiedInfo, valid) -> {
+              apkDownloadStartPending = false;
+              if (flowType != FlowType.APK_URL || apkUpdateInfo == null || apkUpdateInfo.versionCode != verifiedInfo.versionCode) {
+                return;
+              }
+              if (valid) {
+                onUpdateAvailable(FlowType.APK_URL, apk.length(), apk.length(), verifiedInfo.versionName, null, true);
+              } else if (state == State.AVAILABLE) {
+                startApkDownload(verifiedInfo);
+              }
+            });
+          }
+          break;
+        }
+        startApkDownload(info);
+        break;
+      }
     }
+  }
+
+  private void startApkDownload (TLUpdateChecker.Info info) {
+    onUpdateDownloading();
+    onUpdateDownloadProgress(TLUpdateDownloader.downloadedSize(context, info), info.size);
+    // WorkManager owns the download from here: its progress and outcome come back through
+    // onApkDownloadWorkChanged, also after the app was killed and reopened.
+    apkDownloadRunId = TLUpdateDownloadWorker.enqueue(context, info);
   }
 
   private void onUpdateDownloadProgress (long bytesDownloaded, long totalBytesToDownload) {
@@ -495,6 +705,108 @@ public class AppUpdater implements InstallStateUpdatedListener, FileUpdateListen
     this.totalBytesToDownload = totalBytesToDownload;
     for (Listener listener : listeners) {
       listener.onAppUpdateDownloadProgress(bytesDownloaded, totalBytesToDownload);
+    }
+  }
+
+  private void onApkDownloadWorkChanged (@Nullable List<WorkInfo> workInfos) {
+    if (workInfos == null || workInfos.isEmpty()) {
+      return;
+    }
+    WorkInfo workInfo = selectApkDownloadWorkInfo(workInfos);
+    if (workInfo == null) {
+      return;
+    }
+    final int versionCode = TLUpdateDownloadWorker.versionCodeFromTags(workInfo.getTags());
+    switch (workInfo.getState()) {
+      case ENQUEUED:
+      case BLOCKED:
+      case RUNNING: {
+        apkDownloadActive = true;
+        apkDownloadVersionCode = versionCode;
+        Data progress = workInfo.getProgress();
+        apkDownloadedBytes = progress.getLong(TLUpdateDownloadWorker.KEY_DOWNLOADED_BYTES, 0L);
+        apkTotalBytes = progress.getLong(TLUpdateDownloadWorker.KEY_TOTAL_BYTES, 0L);
+        TLUpdateChecker.Info info = apkUpdateInfo;
+        if (flowType == FlowType.APK_URL && info != null && info.versionCode == versionCode) {
+          onUpdateDownloading();
+          onUpdateDownloadProgress(apkDownloadedBytes, info.size > 0 ? info.size : apkTotalBytes);
+        }
+        break;
+      }
+      case SUCCEEDED: {
+        onApkDownloadFinished(versionCode, false);
+        break;
+      }
+      case FAILED: {
+        onApkDownloadFinished(versionCode, true);
+        break;
+      }
+      case CANCELLED: {
+        onApkDownloadFinished(versionCode, false);
+        break;
+      }
+    }
+  }
+
+  private static boolean isApkDownloadRunning (@NonNull WorkInfo.State workState) {
+    return workState == WorkInfo.State.ENQUEUED || workState == WorkInfo.State.BLOCKED || workState == WorkInfo.State.RUNNING;
+  }
+
+  /**
+   * Picks the one job whose state may change the banner.
+   *
+   * <p>While this updater owns a run, only that run counts: a {@code CANCELLED} or {@code FAILED}
+   * entry left by an earlier attempt for the same update must not, for example, put the banner back
+   * to "download available" in the middle of a fresh download. In a new process there is no run id
+   * yet, so the job that is still going is adopted; entries that already ended are covered by
+   * {@link #checkForApkUrlUpdates()}, which looks at the file that is actually on disk.
+   */
+  @Nullable
+  private WorkInfo selectApkDownloadWorkInfo (@NonNull List<WorkInfo> workInfos) {
+    final String runId = apkDownloadRunId;
+    for (WorkInfo workInfo : workInfos) {
+      final String workRunId = TLUpdateDownloadWorker.runIdFromTags(workInfo.getTags());
+      if (workRunId == null) {
+        continue;
+      }
+      if (runId != null) {
+        if (runId.equals(workRunId)) {
+          return workInfo;
+        }
+      } else if (isApkDownloadRunning(workInfo.getState())) {
+        apkDownloadRunId = workRunId;
+        return workInfo;
+      }
+    }
+    return null;
+  }
+
+  private void onApkDownloadFinished (int versionCode, boolean failed) {
+    apkDownloadRunId = null;
+    apkDownloadActive = false;
+    TLUpdateChecker.Info info = apkUpdateInfo;
+    if (flowType != FlowType.APK_URL || info == null || info.versionCode != versionCode) {
+      return;
+    }
+    File apk = TLUpdateDownloader.apkFile(context, versionCode);
+    if (!failed) {
+      // The worker checks the file before it reports success; repeating the check is cheap for the
+      // banner's peace of mind, but it hashes the APK, so it stays off the main thread.
+      verifyDownloadedApk(info, apk, (verifiedInfo, valid) -> {
+        if (flowType != FlowType.APK_URL || apkUpdateInfo == null || apkUpdateInfo.versionCode != verifiedInfo.versionCode) {
+          return;
+        }
+        if (valid) {
+          onUpdateAvailable(FlowType.APK_URL, apk.length(), apk.length(), verifiedInfo.versionName, null, true);
+        } else if (state == State.DOWNLOADING) {
+          setState(State.AVAILABLE);
+        }
+      });
+      return;
+    }
+    if (state == State.DOWNLOADING) {
+      setState(State.AVAILABLE);
+      UI.showToast(R.string.AppUpdateDownloadFailed, Toast.LENGTH_LONG);
     }
   }
 
@@ -516,6 +828,34 @@ public class AppUpdater implements InstallStateUpdatedListener, FileUpdateListen
         setState(State.INSTALLING);
         break;
       }
+      case FlowType.APK_URL: {
+        final TLUpdateChecker.Info info = apkUpdateInfo;
+        if (info == null) {
+          break;
+        }
+        final File apk = TLUpdateDownloader.apkFile(context, info.versionCode);
+        if (!apk.exists()) {
+          onUpdateDownloadCanceled();
+          break;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.getPackageManager().canRequestPackageInstalls()) {
+          requestUnknownSourcesPermission();
+          break;
+        }
+        // The system installer takes over from here. The banner stays visible, so cancelling the
+        // confirmation screen leaves a way to try again.
+        Intents.openFile(context, apk, "application/vnd.android.package-archive");
+        break;
+      }
+    }
+  }
+
+  private void requestUnknownSourcesPermission () {
+    UI.showToast(R.string.AppUpdateAllowUnknownSources, Toast.LENGTH_LONG);
+    try {
+      context.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.getPackageName())));
+    } catch (Throwable t) {
+      Log.e("Unable to open the unknown app sources settings", t);
     }
   }
 

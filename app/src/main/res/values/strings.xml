@@ -4033,7 +4033,12 @@
   <string name="UpgradeChatPrompt">To perform this action, this chat will be converted to supergroup.\n\n**Note**: new members will not see messages sent before the conversion.</string>
   <string name="AppUpdateReady">TradeLens Connect is ready to be updated.</string>
   <string name="AppUpdateRestart">Restart</string>
-  <string name="AppUpdateInstall">Update</string>
+  <string name="AppUpdateInstall">Update now</string>
+  <string name="AppUpdateAvailable">A new version of TradeLens Connect is available.</string>
+  <string name="AppUpdateAvailableVersion">Version %1$s is available.</string>
+  <string name="AppUpdateDownloadingProgress">Downloading update… %1$d%%</string>
+  <string name="AppUpdateDownloadFailed">Could not download the update. Please try again later.</string>
+  <string name="AppUpdateAllowUnknownSources">Allow TradeLens Connect to install unknown apps, then tap Update now again.</string>
 
   <string name="GroupLinkSet">Tap to set public group link</string>
   <string name="ChannelLinkSet">Tap to set public channel link</string>

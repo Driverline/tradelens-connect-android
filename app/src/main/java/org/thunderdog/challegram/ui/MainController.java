@@ -373,9 +373,13 @@ public class MainController extends ViewPagerController<Void> implements Menu, M
     checkTabs();
     checkMargins();
 
-    context().appUpdater().addListener(this);
-    if (context().appUpdater().state() == AppUpdater.State.READY_TO_INSTALL) {
-      onAppUpdateAvailable(context().appUpdater().flowType() == AppUpdater.FlowType.TELEGRAM_CHANNEL, true);
+    AppUpdater appUpdater = context().appUpdater();
+    appUpdater.addListener(this);
+    int updateState = appUpdater.state();
+    if (updateState == AppUpdater.State.READY_TO_INSTALL ||
+      (appUpdater.flowType() == AppUpdater.FlowType.APK_URL &&
+        (updateState == AppUpdater.State.AVAILABLE || updateState == AppUpdater.State.DOWNLOADING))) {
+      onAppUpdateAvailable(appUpdater.flowType() != AppUpdater.FlowType.GOOGLE_PLAY, true);
     }
   }
 
@@ -1073,7 +1077,7 @@ public class MainController extends ViewPagerController<Void> implements Menu, M
 
   private SnackBar updateSnackBar;
 
-  private void onAppUpdateAvailable (boolean isApk, boolean immediate) {
+  private SnackBar ensureUpdateSnackBar () {
     if (updateSnackBar == null) {
       updateSnackBar = new SnackBar(context);
       Views.setPaddingBottom(updateSnackBar, extraBottomInsetWithoutIme);
@@ -1110,19 +1114,67 @@ public class MainController extends ViewPagerController<Void> implements Menu, M
         }
       });
       updateSnackBar.addThemeListeners(this);
-      updateSnackBar.setText(Lang.getString(R.string.AppUpdateReady));
       mainWrap.addView(updateSnackBar);
     }
-    updateSnackBar.setAction(Lang.getString(isApk ? R.string.AppUpdateInstall : R.string.AppUpdateRestart), context().appUpdater()::installUpdate, !isApk);
-    updateSnackBar.showSnackBar(!immediate && isFocused());
+    return updateSnackBar;
+  }
+
+  private void onAppUpdateAvailable (boolean isApk, boolean immediate) {
+    refreshUpdateSnackBar(isApk, !immediate && isFocused());
+  }
+
+  private void refreshUpdateSnackBar (boolean isApk, boolean animated) {
+    final AppUpdater appUpdater = context().appUpdater();
+    if (appUpdater.isBannerDismissed()) {
+      return;
+    }
+    final SnackBar snackBar = ensureUpdateSnackBar();
+    final int state = appUpdater.state();
+    if (state == AppUpdater.State.DOWNLOADING && appUpdater.flowType() == AppUpdater.FlowType.APK_URL) {
+      final long total = appUpdater.totalBytesToDownload();
+      final long downloaded = appUpdater.bytesDownloaded();
+      final int percent = total > 0 ? (int) Math.min(100L, Math.max(0L, Math.round(downloaded * 100d / total))) : 0;
+      snackBar.setProgress(percent / 100f);
+      snackBar.setText(Lang.getString(R.string.AppUpdateDownloadingProgress, percent));
+      snackBar.setAction(Lang.getString(R.string.Cancel), appUpdater::cancelDownload, false);
+    } else {
+      snackBar.setProgress(-1f);
+      if (state == AppUpdater.State.AVAILABLE && appUpdater.flowType() == AppUpdater.FlowType.APK_URL) {
+        final String version = appUpdater.displayVersion();
+        snackBar.setText(StringUtils.isEmpty(version) ? Lang.getString(R.string.AppUpdateAvailable) : Lang.getString(R.string.AppUpdateAvailableVersion, version));
+        snackBar.setAction(Lang.getString(R.string.DownloadUpdate), appUpdater::downloadUpdate, false);
+      } else {
+        snackBar.setText(Lang.getString(R.string.AppUpdateReady));
+        snackBar.setAction(Lang.getString(isApk ? R.string.AppUpdateInstall : R.string.AppUpdateRestart), appUpdater::installUpdate, !isApk);
+      }
+    }
+    snackBar.setDismissible(!appUpdater.isCritical(), () -> {
+      appUpdater.dismissBanner();
+      snackBar.dismissSnackBar(true);
+    });
+    snackBar.showSnackBar(animated);
   }
 
   @Override
   public void onAppUpdateStateChanged (int state, int oldState, boolean isApk) {
-    if (state == AppUpdater.State.READY_TO_INSTALL) {
+    final AppUpdater appUpdater = context().appUpdater();
+    if (state == AppUpdater.State.READY_TO_INSTALL ||
+      (appUpdater.flowType() == AppUpdater.FlowType.APK_URL &&
+        (state == AppUpdater.State.AVAILABLE || state == AppUpdater.State.DOWNLOADING))) {
       onAppUpdateAvailable(isApk, false);
     } else if (updateSnackBar != null) {
       updateSnackBar.dismissSnackBar(isFocused());
+    }
+  }
+
+  @Override
+  public void onAppUpdateDownloadProgress (long bytesDownloaded, long totalBytesToDownload) {
+    // Only the hosted-APK flow draws its progress in the banner; the channel and Play flows drive
+    // their own progress UI.
+    final AppUpdater appUpdater = context().appUpdater();
+    if (updateSnackBar != null && appUpdater.state() == AppUpdater.State.DOWNLOADING &&
+      appUpdater.flowType() == AppUpdater.FlowType.APK_URL) {
+      onAppUpdateAvailable(true, true);
     }
   }
 
