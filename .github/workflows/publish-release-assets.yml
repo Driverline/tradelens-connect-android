@@ -52,7 +52,9 @@ jobs:
           cp "$latest" "$RUNNER_TEMP/TradeLens-Connect-Latest.apk"
           cp "$qrs" "$RUNNER_TEMP/TradeLens-Connect-QRS.apk"
           sha256sum "$RUNNER_TEMP/TradeLens-Connect-Latest.apk" "$RUNNER_TEMP/TradeLens-Connect-QRS.apk"
+          # No checkout in this job, so gh has no remote to infer the repo from.
           gh release upload "$TAG" \
             "$RUNNER_TEMP/TradeLens-Connect-Latest.apk" \
             "$RUNNER_TEMP/TradeLens-Connect-QRS.apk" \
+            --repo "$GITHUB_REPOSITORY" \
             --clobber
