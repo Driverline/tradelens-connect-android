@@ -1,0 +1,58 @@
+name: Publish release assets
+run-name: Publish release assets (${{ inputs.tag }})
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the APKs to"
+        required: true
+      latest_run_id:
+        description: "Run id of the Latest build"
+        required: true
+      latest_artifact:
+        description: "Artifact name of the Latest build"
+        required: true
+      qrs_run_id:
+        description: "Run id of the Qrs build"
+        required: true
+      qrs_artifact:
+        description: "Artifact name of the Qrs build"
+        required: true
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download the Latest APK
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.latest_run_id }}
+          name: ${{ inputs.latest_artifact }}
+          path: apks/latest
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download the Qrs APK
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.qrs_run_id }}
+          name: ${{ inputs.qrs_artifact }}
+          path: apks/qrs
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Attach the APKs to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -eo pipefail
+          latest=$(find apks/latest -name '*.apk' | head -n 1)
+          qrs=$(find apks/qrs -name '*.apk' | head -n 1)
+          test -n "$latest" && test -n "$qrs"
+          cp "$latest" "$RUNNER_TEMP/TradeLens-Connect-Latest.apk"
+          cp "$qrs" "$RUNNER_TEMP/TradeLens-Connect-QRS.apk"
+          sha256sum "$RUNNER_TEMP/TradeLens-Connect-Latest.apk" "$RUNNER_TEMP/TradeLens-Connect-QRS.apk"
+          gh release upload "$TAG" \
+            "$RUNNER_TEMP/TradeLens-Connect-Latest.apk" \
+            "$RUNNER_TEMP/TradeLens-Connect-QRS.apk" \
+            --clobber
