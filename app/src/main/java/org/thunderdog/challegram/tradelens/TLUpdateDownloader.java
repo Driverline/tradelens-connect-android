@@ -250,6 +250,21 @@ public final class TLUpdateDownloader {
   }
 
   /**
+   * Flags for reading signer certificates.
+   *
+   * <p>{@code getPackageArchiveInfo()} only collects certificates when the deprecated
+   * {@link PackageManager#GET_SIGNATURES} flag is part of the request: asking for
+   * {@link PackageManager#GET_SIGNING_CERTIFICATES} alone leaves {@code PackageInfo.signingInfo}
+   * and {@code PackageInfo.signatures} null (AOSP issues 159537841 and 243324820), which makes every
+   * downloaded APK look unsigned. Both flags are requested instead.
+   */
+  private static int signatureFlags () {
+    return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+      ? PackageManager.GET_SIGNING_CERTIFICATES | PackageManager.GET_SIGNATURES
+      : PackageManager.GET_SIGNATURES;
+  }
+
+  /**
    * Compares the signer certificates of the downloaded APK with the ones of the running app, so a
    * checksum that was computed from a tampered file cannot be used to install a foreign build.
    */
@@ -257,24 +272,14 @@ public final class TLUpdateDownloader {
     try {
       PackageManager pm = context.getPackageManager();
       String packageName = context.getPackageName();
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        PackageInfo archived = pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
-        PackageInfo installed = pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES);
-        if (!isSamePackage(archived, packageName) || installed == null ||
-          archived.signingInfo == null || installed.signingInfo == null) {
-          return false;
-        }
-        Set<String> archivedHashes = signerHashes(archived.signingInfo.getApkContentsSigners());
-        return !archivedHashes.isEmpty() && archivedHashes.equals(signerHashes(installed.signingInfo.getApkContentsSigners()));
-      } else {
-        PackageInfo archived = pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNATURES);
-        PackageInfo installed = pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES);
-        if (!isSamePackage(archived, packageName) || installed == null) {
-          return false;
-        }
-        Set<String> archivedHashes = signerHashes(archived.signatures);
-        return !archivedHashes.isEmpty() && archivedHashes.equals(signerHashes(installed.signatures));
+      final int flags = signatureFlags();
+      PackageInfo archived = pm.getPackageArchiveInfo(apk.getPath(), flags);
+      PackageInfo installed = pm.getPackageInfo(packageName, flags);
+      if (!isSamePackage(archived, packageName) || installed == null) {
+        return false;
       }
+      Set<String> archivedHashes = signerHashes(archived);
+      return !archivedHashes.isEmpty() && archivedHashes.equals(signerHashes(installed));
     } catch (Throwable t) {
       Log.e("Unable to compare app signatures", t);
       return false;
@@ -285,14 +290,28 @@ public final class TLUpdateDownloader {
     return archived != null && packageName.equals(archived.packageName);
   }
 
-  private static Set<String> signerHashes (Signature[] signatures) {
+  /**
+   * The certificates the platform collected for a package, preferring {@code signingInfo} and
+   * falling back to the deprecated {@code signatures} that some versions only fill in.
+   */
+  private static Set<String> signerHashes (PackageInfo info) {
     Set<String> hashes = new TreeSet<>();
-    if (signatures != null) {
-      for (Signature signature : signatures) {
-        hashes.add(hex(signature.toByteArray()));
-      }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && info.signingInfo != null) {
+      addHashes(hashes, info.signingInfo.getApkContentsSigners());
+    }
+    if (hashes.isEmpty()) {
+      addHashes(hashes, info.signatures);
     }
     return hashes;
+  }
+
+  private static void addHashes (Set<String> hashes, Signature[] signatures) {
+    if (signatures == null) {
+      return;
+    }
+    for (Signature signature : signatures) {
+      hashes.add(hex(signature.toByteArray()));
+    }
   }
 
   private static String hex (byte[] data) {
