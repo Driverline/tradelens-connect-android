@@ -39,6 +39,14 @@ public class TLCommController extends RecyclerViewController<Void> implements Vi
     {"TradeLens Resources", "Official TradeLens channel", "https://t.me/TradeLensResources"},
   };
 
+  // One icon per row, in the same order as ENTRIES: a bot, a market chart, a group and a library.
+  private static final int[] ICONS = {
+    R.drawable.deproko_baseline_bots_24,
+    R.drawable.baseline_bar_chart_24,
+    R.drawable.baseline_group_24,
+    R.drawable.baseline_book_24,
+  };
+
   private SettingsAdapter adapter;
   private ListItem statusItem;
   private boolean linked;
@@ -67,7 +75,7 @@ public class TLCommController extends RecyclerViewController<Void> implements Vi
     };
     ArrayList<ListItem> items = new ArrayList<>();
     items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
-    statusItem = new ListItem(ListItem.TYPE_INFO_SETTING, R.id.btn_tlStatus, R.drawable.baseline_tradelens_24, "Your TradeLens account")
+    statusItem = new ListItem(ListItem.TYPE_INFO_SETTING, R.id.btn_tlStatus, R.drawable.baseline_account_circle_24, "Your TradeLens account")
       .setStringValue("Checking…");
     items.add(statusItem);
     items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
@@ -76,7 +84,7 @@ public class TLCommController extends RecyclerViewController<Void> implements Vi
         items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
       }
       String[] entry = ENTRIES[i];
-      items.add(new ListItem(ListItem.TYPE_INFO_SETTING, R.id.btn_tlCommLink, R.drawable.baseline_tradelens_24, entry[0])
+      items.add(new ListItem(ListItem.TYPE_INFO_SETTING, R.id.btn_tlCommLink, ICONS[i], entry[0])
         .setStringValue(entry[1])
         .setData(entry[2]));
     }
