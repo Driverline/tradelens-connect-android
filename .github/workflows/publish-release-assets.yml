@@ -18,6 +18,10 @@ on:
       qrs_artifact:
         description: "Artifact name of the Qrs build"
         required: true
+      changelog:
+        description: "One line for the in-app updater. Leave empty to keep the current text."
+        required: false
+        default: ""
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -58,3 +62,98 @@ jobs:
             "$RUNNER_TEMP/TradeLens-Connect-QRS.apk" \
             --repo "$GITHUB_REPOSITORY" \
             --clobber
+      # The updater reads https://tradelens360ai.live/app/version.json, which the Render
+      # service for Driverline/driverline serves from static/app/version.json. The
+      # GITHUB_TOKEN of this repository cannot write to that repository, so the job
+      # needs a token with Contents: Read and write on Driverline/driverline.
+      - name: Update the app update manifest
+        env:
+          MANIFEST_TOKEN: ${{ secrets.DRIVERLINE_REPO_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          CHANGELOG: ${{ inputs.changelog }}
+          LATEST_APK: ${{ runner.temp }}/TradeLens-Connect-Latest.apk
+          QRS_APK: ${{ runner.temp }}/TradeLens-Connect-QRS.apk
+        run: |
+          set -eo pipefail
+          if [ -z "$MANIFEST_TOKEN" ]; then
+            echo "::error::DRIVERLINE_REPO_TOKEN is not set, so static/app/version.json was not updated."
+            exit 1
+          fi
+          case "$TAG" in
+            v*.*.*.*) ;;
+            *)
+              echo "::error::Tag $TAG is not v<major>.<minor>.<patch>.<versionCode>."
+              exit 1
+              ;;
+          esac
+          test -s "$LATEST_APK" && test -s "$QRS_APK"
+          export GH_TOKEN="$MANIFEST_TOKEN"
+          export VERSION="${TAG#v}"
+          export VERSION_CODE="${VERSION##*.}"
+          export BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+
+          repo=Driverline/driverline
+          path=static/app/version.json
+          gh api "repos/$repo/contents/$path" --jq .content | base64 -d > "$RUNNER_TEMP/current-version.json"
+          gh api "repos/$repo/contents/$path" --jq .sha > "$RUNNER_TEMP/version-sha.txt"
+
+          python3 - "$RUNNER_TEMP/current-version.json" "$RUNNER_TEMP/new-version.json" <<'PY'
+          import hashlib, json, os, sys
+
+          current_path, out_path = sys.argv[1], sys.argv[2]
+          with open(current_path) as f:
+              current = json.load(f)
+
+          def sha256(path):
+              with open(path, "rb") as f:
+                  return hashlib.sha256(f.read()).hexdigest()
+
+          def size(path):
+              return os.path.getsize(path)
+
+          latest = {"flavor": "Latest", "minSdk": 33, "path": os.environ["LATEST_APK"]}
+          qrs = {"flavor": "Qrs", "minSdk": 29, "path": os.environ["QRS_APK"]}
+          # Keep the minSdk values the live manifest already uses.
+          for variant in current.get("variants", []):
+              for target in (latest, qrs):
+                  if variant.get("flavor") == target["flavor"] and isinstance(variant.get("minSdk"), int):
+                      target["minSdk"] = variant["minSdk"]
+
+          base_url = os.environ["BASE_URL"]
+
+          def entry(target):
+              return {
+                  "flavor": target["flavor"],
+                  "minSdk": target["minSdk"],
+                  "url": base_url + "/TradeLens-Connect-" + ("QRS" if target["flavor"] == "Qrs" else "Latest") + ".apk",
+                  "sha256": sha256(target["path"]),
+                  "size": size(target["path"]),
+              }
+
+          latest_entry = entry(latest)
+          manifest = {
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "versionName": os.environ["VERSION"],
+              "url": latest_entry["url"],
+              "sha256": latest_entry["sha256"],
+              "size": latest_entry["size"],
+              "changelog": os.environ.get("CHANGELOG") or current.get("changelog", ""),
+              "critical": bool(current.get("critical", False)),
+              "variants": [latest_entry, entry(qrs)],
+          }
+          with open(out_path, "w") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          print(json.dumps(manifest, indent=2))
+          PY
+
+          jq -n \
+            --arg message "Update the app manifest to $VERSION" \
+            --arg sha "$(cat "$RUNNER_TEMP/version-sha.txt")" \
+            --rawfile content "$RUNNER_TEMP/new-version.json" \
+            '{message: $message, branch: "main", sha: $sha, content: ($content | @base64)}' \
+            > "$RUNNER_TEMP/version-request.json"
+
+          gh api --method PUT "repos/$repo/contents/$path" \
+            --input "$RUNNER_TEMP/version-request.json" \
+            --jq '.commit.html_url'
