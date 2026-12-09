@@ -105,8 +105,8 @@ public class TradeLensMt5Controller extends TLListController {
       if (i > 0) {
         separator(items);
       }
-      items.add(plain("Open " + TLFormat.num(p, "open") + " · SL " + TLFormat.num(p, "sl") + " · TP " + TLFormat.num(p, "tp"),
-        p.optString("type", "") + " " + p.optString("symbol", "") + " " + TLFormat.num(p, "volume") + " · " + TLFormat.signed(p, "profit")));
+      items.add(plain(p.optString("type", "") + " " + p.optString("symbol", "") + " " + TLFormat.num(p, "volume") + " · " + TLFormat.signed(p, "profit"),
+        "Open " + TLFormat.num(p, "open") + " · SL " + TLFormat.num(p, "sl") + " · TP " + TLFormat.num(p, "tp")));
     }
 
     JSONObject rules = json.optJSONObject("rules");
@@ -135,7 +135,7 @@ public class TradeLensMt5Controller extends TLListController {
     }
     if (lastAccount > 0 && manage != null) {
       section(items, "Make protection stricter");
-      items.add(row(R.id.btn_tlProt, "Stricter only · weaker settings are changed on the website", "Make equity protection stricter")
+      items.add(row(R.id.btn_tlProt, "Make equity protection stricter", "Stricter only · weaker settings are changed on the website")
         .setData(lastAccount));
     }
     if (accounts.length() > 1) {
@@ -148,7 +148,7 @@ public class TradeLensMt5Controller extends TLListController {
         if (i > 0) {
           separator(items);
         }
-        items.add(row(R.id.btn_tlAccount, "Tap to view", a.optString("label", "") + " · " + (a.optBoolean("connected", false) ? "connected" : "offline"))
+        items.add(row(R.id.btn_tlAccount, a.optString("label", "") + " · " + (a.optBoolean("connected", false) ? "connected" : "offline"), "Tap to view")
           .setData(a.optInt("id", 0)));
       }
     }

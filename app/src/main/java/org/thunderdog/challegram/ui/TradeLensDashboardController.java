@@ -77,7 +77,8 @@ public class TradeLensDashboardController extends RecyclerViewController<Void> i
   }
 
   private static ListItem row (int id, String caption, String value) {
-    return new ListItem(ListItem.TYPE_INFO_SETTING, id, R.drawable.baseline_tradelens_24, caption).setStringValue(value);
+    // The row draws the string value as its big title and the name as the small subtitle.
+    return new ListItem(ListItem.TYPE_INFO_SETTING, id, R.drawable.baseline_tradelens_24, value).setStringValue(caption);
   }
 
   private static String onOff (JSONObject flags, JSONObject until, String key) {

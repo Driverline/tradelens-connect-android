@@ -75,8 +75,8 @@ public class TLCommController extends RecyclerViewController<Void> implements Vi
     };
     ArrayList<ListItem> items = new ArrayList<>();
     items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
-    statusItem = new ListItem(ListItem.TYPE_INFO_SETTING, R.id.btn_tlStatus, R.drawable.baseline_account_circle_24, "Your TradeLens account")
-      .setStringValue("Checking…");
+    statusItem = new ListItem(ListItem.TYPE_INFO_SETTING, R.id.btn_tlStatus, R.drawable.baseline_account_circle_24, "Checking…")
+      .setStringValue("Your TradeLens account");
     items.add(statusItem);
     items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
     for (int i = 0; i < ENTRIES.length; i++) {
@@ -84,8 +84,9 @@ public class TLCommController extends RecyclerViewController<Void> implements Vi
         items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
       }
       String[] entry = ENTRIES[i];
-      items.add(new ListItem(ListItem.TYPE_INFO_SETTING, R.id.btn_tlCommLink, ICONS[i], entry[0])
-        .setStringValue(entry[1])
+      // The row draws the string value as its big title and the name as the small subtitle.
+      items.add(new ListItem(ListItem.TYPE_INFO_SETTING, R.id.btn_tlCommLink, ICONS[i], entry[1])
+        .setStringValue(entry[0])
         .setData(entry[2]));
     }
     items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
@@ -95,7 +96,7 @@ public class TLCommController extends RecyclerViewController<Void> implements Vi
   }
 
   private void setStatusText (String text) {
-    statusItem.setStringValue(text);
+    statusItem.setString(text);
     int index = adapter.indexOfViewById(R.id.btn_tlStatus);
     if (index != -1) {
       adapter.notifyItemChanged(index);
@@ -104,7 +105,7 @@ public class TLCommController extends RecyclerViewController<Void> implements Vi
 
   private void loadStatus () {
     if (!TLConsent.accepted()) {
-      statusItem.setString("Your TradeLens account");
+      statusItem.setStringValue("Your TradeLens account");
       setStatusText("Tap to connect your TradeLens account");
       return;
     }
@@ -121,7 +122,7 @@ public class TLCommController extends RecyclerViewController<Void> implements Vi
       } else {
         text = "Linked" + (status.email.isEmpty() ? "" : " as " + status.email) + (status.tier.isEmpty() ? "" : " · " + status.tier);
       }
-      statusItem.setString(linked ? "Tap to open your dashboard" : "Your TradeLens account");
+      statusItem.setStringValue(linked ? "Tap to open your dashboard" : "Your TradeLens account");
       setStatusText(text);
     }));
   }

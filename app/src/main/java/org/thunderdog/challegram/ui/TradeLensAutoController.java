@@ -68,7 +68,7 @@ public class TradeLensAutoController extends TLListController {
         items.add(plain(a.optString("label", "MT5 account"), (on ? "AutoTrading is ON" : "AutoTrading is OFF") + (reason.isEmpty() || "null".equals(reason) ? "" : " · paused: " + reason)));
         if (on && json.optBoolean("controls", false)) {
           separator(items);
-          items.add(row(R.id.btn_tlAutoOff, "Stops new trades · open trades stay open · you confirm first", "Switch AutoTrading OFF")
+          items.add(row(R.id.btn_tlAutoOff, "Switch AutoTrading OFF", "Stops new trades · open trades stay open · you confirm first")
             .setData(a.optInt("id", 0)));
         }
         JSONObject el = a.optJSONObject("eligibility");
@@ -121,8 +121,8 @@ public class TradeLensAutoController extends TLListController {
       }
       String profit = j.isNull("profit") ? "" : " · " + TLFormat.signed(j, "profit");
       String note = j.optString("note", "");
-      items.add(plain(TLFormat.dateTime(j, "at") + (note.isEmpty() ? "" : " · " + note),
-        j.optString("status", "") + " · " + (j.optInt("dir", 1) > 0 ? "BUY " : "SELL ") + j.optString("symbol", "") + " " + TLFormat.num(j, "lots") + " lots" + profit));
+      items.add(plain(j.optString("status", "") + " · " + (j.optInt("dir", 1) > 0 ? "BUY " : "SELL ") + j.optString("symbol", "") + " " + TLFormat.num(j, "lots") + " lots" + profit,
+        TLFormat.dateTime(j, "at") + (note.isEmpty() ? "" : " · " + note)));
     }
   }
 

@@ -46,7 +46,8 @@ public class TLAboutController extends RecyclerViewController<Void> implements V
   }
 
   private static ListItem info (String title, String value, String link) {
-    ListItem item = new ListItem(ListItem.TYPE_INFO_SETTING, link != null ? R.id.btn_tlAboutLink : 0, R.drawable.baseline_tradelens_24, title).setStringValue(value);
+    // The row draws the string value as its big title and the name as the small subtitle.
+    ListItem item = new ListItem(ListItem.TYPE_INFO_SETTING, link != null ? R.id.btn_tlAboutLink : 0, R.drawable.baseline_tradelens_24, value).setStringValue(title);
     if (link != null) {
       item.setData(link);
     }
